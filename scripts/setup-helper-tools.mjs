@@ -35,9 +35,11 @@ async function unpack(name, pkg) {
   } else console.log(`Using checksum-verified ${name} archive cache.`)
   if (createHash(pkg.algorithm).update(bytes).digest('hex') !== pkg.checksum.toLowerCase()) throw new Error(`${name}: checksum mismatch`)
   await writeFile(archive, bytes); await mkdir(destination, { recursive: true })
-  const script = "$ProgressPreference='SilentlyContinue'; Expand-Archive -LiteralPath $env:HELPER_ARCHIVE -DestinationPath $env:HELPER_DESTINATION -Force"
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ErrorActionPreference='Stop'; ${script}`, 'utf16le').toString('base64')], { windowsHide: true, stdio: 'inherit', env: { ...process.env, HELPER_ARCHIVE: archive, HELPER_DESTINATION: destination } })
-  if (await new Promise(resolve => child.on('exit', resolve)) !== 0) throw new Error(`${name}: extraction failed`)
+  // Windows tar supports ZIP and avoids hosted runners' PowerShell/.NET
+  // archive-module mismatches. Extract only after verifying the pinned checksum.
+  const extractor = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+  const child = spawn(extractor, ['-xf', archive, '-C', destination], { windowsHide: true, stdio: 'inherit' })
+  if (await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve) }) !== 0) throw new Error(`${name}: extraction failed`)
   await writeFile(path.join(destination, '.complete'), pkg.checksum)
   console.log(`${name}: checksum verified and extracted.`)
 }

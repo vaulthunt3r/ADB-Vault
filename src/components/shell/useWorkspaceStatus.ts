@@ -55,10 +55,10 @@ export function useWorkspaceStatus(): Partial<Record<Section, StatusInfo>> {
       ...(device ? [{ label: "Device", value: device.name }] : []),
       { label: "Profile", value: sameDevice && apps.userId !== null ? `${profile?.name ?? "Android profile"} · ID ${apps.userId}` : "Not selected" },
       ...(listStatus === 'ready' ? [{ label: "Applications", value: `${apps.apps.length} loaded` }] : []),
-      ...(sameDevice && apps.collectedAt ? [{ label: "Updated", value: new Date(apps.collectedAt).toLocaleString('en-US') }] : []),
+      ...(sameDevice && apps.collectedAt ? [{ label: "Last read", value: new Date(apps.collectedAt).toLocaleString('en-US') }] : []),
       ...(sameDevice && apps.locale ? [{ label: "Names", value: apps.locale }] : []),
       ...(listStatus === 'error' && apps.error ? [{ label: "Error", value: apps.error }] : []),
-      ...(sameDevice && apps.backgroundUserId !== null ? [{ label: "Background reading", value: `Profile ID ${apps.backgroundUserId}` }] : []),
+      ...(apps.backgroundDeviceId || sameDevice && apps.backgroundUserId !== null ? [{ label: "Background reading", value: [connection.devices.find(d => d.id === apps.backgroundDeviceId)?.name, apps.backgroundUserId !== null ? `Profile ID ${apps.backgroundUserId}` : 'Reading profiles…'].filter(Boolean).join(' · ') }] : []),
     ],
   }
   const selectedFastboot = fastboot.devices.find(d => d.serial === fastboot.selectedSerial)

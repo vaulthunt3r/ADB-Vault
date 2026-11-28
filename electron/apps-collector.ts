@@ -4,19 +4,26 @@ import path from 'node:path'
 import { checked, run, type Runner } from './process.js'
 import { emptyApps, parseAppsOutput, defaultAppsOptions, type AppsOptions } from './apps-protocol.js'
 import { parseAndroidProfiles } from './app-profiles.js'
-import type { BackendEvent, ConnectionSnapshot } from './contracts.js'
+import type { BackendEvent, ConnectionSnapshot, DeviceRecord } from './contracts.js'
 import { AppsProgressReader } from './apps-progress.js'
 import { helperChecksum } from './helper-checksum.js'
 import { validateAppTarget } from './app-details-protocol.js'
 const directory = '/data/local/tmp/android-manager'
 const remote = `${directory}/manager-server.jar`
+// A cached inventory and an in-flight read belong to one live ADB connection.
+// Without a transport ID, lastSeen changes when a disconnection is observed.
+export function sameAppsConnection(expected: DeviceRecord, current?: DeviceRecord) {
+  return current?.status === 'connected' && current.id === expected.id && current.serial === expected.serial
+    && current.transportId === expected.transportId && current.hardwareId === expected.hardwareId
+    && (!!expected.transportId || current.lastSeen === expected.lastSeen)
+}
 export class AppsCollector {
   state = emptyApps()
   private controller?: AbortController
-  constructor(private helperDirectory: string, private adbPath: () => string | null, private connection: () => ConnectionSnapshot, private emit: (event: BackendEvent) => void, private runner: Runner = run) {}
+  constructor(private helperDirectory: string, private adbPath: () => string | null, private connection: () => ConnectionSnapshot, private emit: (event: BackendEvent) => void, private runner: Runner = run, private allowInactive = false) {}
   private publish() { this.emit({ type: 'apps', apps: this.state }) }
   connectionChanged(connection: ConnectionSnapshot) {
-    if (this.state.deviceId && (connection.activeDeviceId !== this.state.deviceId || !connection.devices.some(d => d.id === this.state.deviceId && d.status === 'connected'))) {
+    if (this.state.deviceId && (!this.allowInactive && connection.activeDeviceId !== this.state.deviceId || !connection.devices.some(d => d.id === this.state.deviceId && d.status === 'connected'))) {
       this.controller?.abort(); this.controller = undefined; this.state = emptyApps(); this.publish()
     }
   }
@@ -24,17 +31,26 @@ export class AppsCollector {
   async refresh(deviceId: string, requestedUserId?: number, options: AppsOptions = defaultAppsOptions(), packageName?: string) {
     if (packageName !== undefined) validateAppTarget(packageName, requestedUserId!)
     if (requestedUserId !== undefined && (!Number.isInteger(requestedUserId) || requestedUserId < 0 || requestedUserId > 99999)) throw new Error('Invalid Android profile ID.')
-    const connection = this.connection(), device = connection.devices.find(d => d.id === deviceId && d.status === 'connected')
-    if (!device || connection.activeDeviceId !== deviceId) throw new Error('Select a connected device before reading applications.')
+    const connection = this.connection(), connected = connection.devices.find(d => d.id === deviceId && d.status === 'connected')
+    if (!connected || !this.allowInactive && connection.activeDeviceId !== deviceId) throw new Error('Select a connected device before reading applications.')
+    const device = { ...connected }
     const adb = this.adbPath(); if (!adb) throw new Error('ADB is unavailable. Check Components.')
     if (this.controller) throw new Error('Apps collection is already running.')
     const controller = new AbortController(); this.controller = controller
     const previous = this.state.deviceId === deviceId ? this.state : emptyApps()
     const selectedUserId = requestedUserId ?? previous.userId
     this.state = { ...emptyApps(), profiles: previous.profiles, currentUserId: previous.currentUserId, deviceId, userId: selectedUserId, status: 'loading', message: 'Checking Android profiles…' }; this.publish()
+    const currentTarget = () => {
+      const current = this.connection()
+      return !controller.signal.aborted && this.controller === controller && this.adbPath() === adb
+        && (this.allowInactive || current.activeDeviceId === deviceId)
+        && sameAppsConnection(device, current.devices.find(d => d.id === deviceId))
+    }
     const command = async (args: string[], timeout = 15000, maxOutputBytes = 2_000_000, onStdout?: (chunk: string) => void) => {
-      if (this.connection().activeDeviceId !== deviceId) throw new Error('Active device changed.')
-      return checked(await this.runner(adb, [...(device.transportId ? ['-t', device.transportId] : ['-s', device.serial]), ...args], timeout, undefined, undefined, { signal: controller.signal, maxOutputBytes, onStdout }))
+      if (!currentTarget()) throw new Error('Device connection changed.')
+      const result = await this.runner(adb, [...(device.transportId ? ['-t', device.transportId] : ['-s', device.serial]), ...args], timeout, undefined, undefined, { signal: controller.signal, maxOutputBytes, onStdout })
+      if (!currentTarget()) throw new Error('Device connection changed.')
+      return checked(result)
     }
     try {
       const manifest = JSON.parse(await readFile(path.join(this.helperDirectory, 'helper-manifest.json'), 'utf8'))
@@ -70,7 +86,7 @@ export class AppsCollector {
       const flags = `${packageName ? `--package ${packageName} ` : ''}${options.icons ? '' : '--no-icons '}${options.storage ? '--storage ' : ''}`
       let lastProgress = 0
       const progress = new AppsProgressReader(userId, manifest.helperVersion, (completed, total) => {
-        if (controller.signal.aborted || this.controller !== controller || this.connection().activeDeviceId !== deviceId) return
+        if (!currentTarget()) return
         const now = Date.now()
         if (completed !== 0 && completed !== total && now - lastProgress < 200) return
         lastProgress = now; this.state = { ...this.state, progress: { completed, total } }; this.publish()

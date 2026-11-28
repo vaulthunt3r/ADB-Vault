@@ -1,3 +1,4 @@
+import { appsCollecting } from './apps-protocol.js'
 import type { BackendRequest, BackendSnapshot } from './contracts.js'
 import { fileTaskActive } from './files-protocol.js'
 import { restoreBusy } from './app-restore-protocol.js'
@@ -92,7 +93,7 @@ export function collectExitOperations(s: BackendSnapshot, pending: Iterable<Exit
   if (s.backup?.status === 'running') active.add('backup')
   if (restoreBusy(s.restore)) active.add('restore')
   if (s.appAction?.status === 'running') active.add('actions')
-  if (s.apps.status === 'loading' || s.apps.backgroundUserId != null) active.add('collection')
+  if (appsCollecting(s.apps)) active.add('collection')
   if (s.apps.details?.status === 'loading' || s.apps.details?.data?.analysis?.status === 'running') active.add('details')
   if (s.apps.badgeRead?.status === 'running') active.add('badges')
   if (s.adbConsole?.run && ['running', 'stopping'].includes(s.adbConsole.run.status)) active.add('console')

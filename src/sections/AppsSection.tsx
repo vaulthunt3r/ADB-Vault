@@ -20,9 +20,11 @@ export function AppsSection() {
   return view === 'notes' ? <PersonalDatabase /> : view === 'removed' ? <RemovedAppsSection /> : view === 'apk' ? <ApkInspectorSection /> : <InstalledAppsSection />
 }
 function InstalledAppsSection() {
-  const { apps, status, deviceId, userId, message, error, refresh, warnings, profilesError, backgroundUserId, profiles, preloadErrors, badgeEvidence } = useAppsStore()
+  const { apps, status, deviceId, userId, message, error, refresh, warnings, profilesError, backgroundUserId, backgroundDeviceId, profiles, preloadErrors, badgeEvidence } = useAppsStore()
   const activeId = useConnectionStore(s => s.activeDeviceId)
   const device = useConnectionStore(s => s.devices.find(d => d.id === activeId && d.status === 'connected'))
+  const backgroundDevice = useConnectionStore(s => s.devices.find(d => d.id === backgroundDeviceId))
+  const otherDeviceLoading = !!backgroundDeviceId && backgroundDeviceId !== deviceId
   const [details, setDetails] = useState<{ app: AndroidApp; packageName: string; deviceId: string | null; userId: number | null } | null>(null)
   const listSection = useRef<HTMLElement>(null)
   const returnPosition = useRef<{ top: number; left: number; button: HTMLElement | null } | null>(null)
@@ -55,7 +57,7 @@ function InstalledAppsSection() {
     {density === 'comfortable' && <div className="section-heading"><div><div className="eyebrow section-eyebrow">DEVICE APPLICATIONS</div><h1>Apps<span className="heading-period">.</span></h1><p>Installed applications, including system and disabled packages.</p></div></div>}
     {(!device || status !== 'ready' || deviceId !== device.id) && <div className="apps-view-controls apps-query-toolbar"><AppsSelectionControls visibleApps={[]} /></div>}
     {profilesError && <p className="profile-access-note" role="status">{profilesError}</p>}
-    {backgroundUserId !== null && <p className="apps-preload-note" role="status"><LoaderCircle size={14} className="spin" />{"Preloading "}{profiles.find(p => p.id === backgroundUserId)?.name || `profile ${backgroundUserId}`}… You can keep using this list.</p>}
+    {(backgroundDeviceId || backgroundUserId !== null) && <p className="apps-preload-note" role="status"><LoaderCircle size={14} className="spin" />{"Preloading "}{otherDeviceLoading ? `${backgroundDevice?.name || backgroundDeviceId}${backgroundUserId !== null ? ` · profile ${backgroundUserId}` : ''}` : profiles.find(p => p.id === backgroundUserId)?.name || `profile ${backgroundUserId}`}… You can keep using this list.</p>}
     {Object.keys(preloadErrors).length > 0 && <p className="apps-preload-note">{"Some profiles could not be preloaded: "}{Object.keys(preloadErrors).map(id => profiles.find(p => p.id === Number(id))?.name || `ID ${id}`).join(', ')}. Select a profile to retry; details are in Activity.</p>}
     {!device ? <div className="device-required"><Cable size={30} /><h2>Connect a device</h2><p>Select a connected Android device to read its applications.</p><button className="button secondary" onClick={() => useAppStore.getState().setSection('connection')}>Open Connection</button></div> : status === 'loading' ? <AppsLoadingState /> : status === 'error' ? <div className="device-required" role="alert"><h2>Could not read applications</h2><p>{error || ''}</p><p>If this profile is locked or paused, unlock or resume it on the phone. ADB access can also be restricted by its administrator.</p><button className="button secondary" onClick={() => void refresh(device.id)}><RefreshCw size={14} />Retry</button></div> : status === 'ready' && deviceId === device.id ? <>
       <AppsViewControls filters={filters} setFilters={setFilters} sort={sort} setSort={setSort} search={search} setSearch={setSearch} shown={data.length} total={apps.length} selectionControls={<AppsSelectionControls visibleApps={data} />} />

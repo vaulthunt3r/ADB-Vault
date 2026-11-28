@@ -22,6 +22,10 @@
 .toolbar-device-copy small { color: var(--muted); font-size: 11px; line-height: 12px; }
 .toolbar-device-copy i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--muted); margin-right: 5px; vertical-align: middle; }
 .toolbar-device-copy i.connected { background: var(--success); }
+.toolbar-device-count { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 17px; height: 17px; padding-inline: 4px; border-radius: var(--ui-radius); background: var(--selected); color: var(--accent); font-size: 10px; font-variant-numeric: tabular-nums; }
+.toolbar-device-option > span { flex: 1; }
+.toolbar-device-check { margin-left: auto; color: var(--accent); }
+.workspace-notice { display: flex; flex: 1; min-width: 0; height: 100%; }
 .toolbar-profile-slot { flex: 0 0 clamp(140px, 17cqw, 220px); min-width: 0; }
 .unified-toolbar .apps-profile-picker { width: 100%; max-width: none; margin: 0; padding: 0; height: var(--toolbar-control-height); border-radius: var(--ui-radius); background: var(--toolbar-fill); }
 .unified-toolbar .apps-profile-picker select { width: 100%; min-width: 0; max-width: none; height: var(--toolbar-control-height); border: 0; border-radius: inherit; background: transparent; color: inherit; box-shadow: none; font-size: 12px; }

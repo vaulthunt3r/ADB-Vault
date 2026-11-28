@@ -27,7 +27,7 @@ export class Storage {
       this.data.exportDestination = { mode: saved.exportDestination?.mode === 'fixed' && validFolder ? 'fixed' : 'ask', folder: validFolder ? folder : null }
       this.data.appsLoadingMode = saved.appsLoadingMode === 'preload' ? 'preload' : 'selected'
       this.data.appsOptions = defaultAppsOptions()
-      for (const key of ['icons', 'early', 'storage', 'root'] as const) if (typeof saved.appsOptions?.[key] === 'boolean') this.data.appsOptions[key] = saved.appsOptions[key]
+      for (const key of ['icons', 'early', 'storage', 'root', 'preloadDevices'] as const) if (typeof saved.appsOptions?.[key] === 'boolean') this.data.appsOptions[key] = saved.appsOptions[key]
       if (saved.paths && typeof saved.paths === 'object') for (const id of ['adb', 'fastboot', 'driver', 'runtime', 'scrcpy'] as ComponentId[]) {
         if (typeof saved.paths[id] === 'string' && path.isAbsolute(saved.paths[id])) this.data.paths[id] = saved.paths[id]
         const relative = saved.managedPaths?.[id]

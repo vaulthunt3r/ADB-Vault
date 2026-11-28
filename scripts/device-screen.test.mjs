@@ -186,6 +186,35 @@ test('scrcpy uses the configured ADB and exact serial, prevents duplicate window
   await assert.rejects(service.execute(target, 'open'), /closing/)
 })
 
+test('two USB phones keep independent screen sessions when selection changes or one window closes', async () => {
+  const f = fixture()
+  const devices = ['Redmi', 'Pad M1'].map((name, index) => ({ id: `USB${index + 1}`, serial: `USB${index + 1}`, transportId: String(index + 11), name, status: 'connected', method: 'USB' }))
+  f.state.devices = devices
+  try {
+    for (const device of devices) {
+      f.state.activeDeviceId = device.id
+      await f.service.execute(device, 'open', screenLaunch())
+    }
+    assert.equal(f.service.activeSessionCount, 2)
+    assert.deepEqual(f.service.state.map(session => session.deviceId), devices.map(device => device.id))
+    for (const [index, launch] of f.launches.entries()) {
+      assert.ok(launch.args.includes(`--serial=${devices[index].serial}`))
+      assert.equal(launch.config.env.ANDROID_TRANSPORT_ID, devices[index].transportId)
+      assert.ok(launch.args.some(arg => arg.startsWith('--window-title=') && arg.includes(devices[index].name)))
+      assert.equal(launch.child.closedGracefully, undefined)
+    }
+    for (const device of devices) await assert.rejects(f.service.execute(device, 'open'), /already open/)
+    const [redmi, tablet] = f.service.state
+    f.state.activeDeviceId = devices[1].id
+    await f.service.stop(redmi.id)
+    assert.equal(f.launches[0].child.closedGracefully, true)
+    assert.equal(f.launches[1].child.closedGracefully, undefined)
+    assert.deepEqual(f.service.state.map(session => session.id), [tablet.id])
+    await f.service.execute(devices[0], 'open')
+    assert.equal(f.service.activeSessionCount, 2)
+  } finally { await f.service.shutdown() }
+})
+
 test('settings validate structured values and unsupported options fail before launch', async () => {
   for (const patch of [{ mode: '--shell' }, { bitRate: '8M;exit' }, { gamepad: 'true' }, { cameraId: '0 --record=bad' }, { virtualSize: '9999x9999' }, { application: { packageName: '+com.android.settings', userId: 0 } }]) assert.throws(() => validateScreenLaunch({ ...screenLaunch(), ...patch }))
   const old = parseScreenCapabilities('scrcpy 1.25\n--serial --no-control')

@@ -6,6 +6,8 @@ test.beforeEach(async ({ page }) => { await installBackendFixture(page); await p
 
 test('devices are selected in Connection without a duplicate toolbar selector', async ({ page }) => {
   await connectionEvent(page, { devices: [phone], activeDeviceId: phone.id })
+  await page.mouse.move(0, 0)
+  await page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true }).hover()
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true })).toHaveAccessibleDescription(/Connected · USB.*Device: Test phone/s)
   await expect(page.getByRole('combobox', { name: 'Active device' })).toHaveCount(0)
   const second = { ...phone, id: 'USB2', serial: 'USB2', name: 'Second phone' }
@@ -13,9 +15,50 @@ test('devices are selected in Connection without a duplicate toolbar selector', 
   await page.getByRole('button', { name: 'Select Second phone', exact: true }).click()
   expect(await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'connection.select').at(-1))).toEqual({ type: 'connection.select', id: second.id })
   await connectionEvent(page, { devices: [{ ...phone, status: 'disconnected' }, second], activeDeviceId: second.id })
+  await page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true }).hover()
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true })).toHaveAccessibleDescription(/Connected · USB.*Device: Second phone/s)
   await expect(page.getByRole('combobox', { name: 'Active device' })).toHaveCount(0)
 })
+
+for (const methods of [['USB', 'USB'], ['USB', 'Wi-Fi'], ['Wi-Fi', 'USB'], ['Wi-Fi', 'Wi-Fi']] as const) {
+  test(`two-device switching through Connection and toolbar: ${methods.join(' + ')}`, async ({ page }) => {
+    const devices: DeviceRecord[] = methods.map((method, index) => {
+      const serial = method === 'USB' ? `USB${index + 1}` : `192.168.1.${index + 2}:4000`
+      return { ...phone, id: method === 'USB' ? serial : `wifi:DEVICE${index + 1}`, serial, endpoint: serial,
+        name: index ? 'Pad M1' : 'Redmi', method, transportId: String(index + 11), canDetach: method === 'Wi-Fi' }
+    })
+    await connectionEvent(page, { devices, activeDeviceId: null })
+    for (const device of [devices[0], devices[1], devices[0]]) {
+      await page.getByRole('button', { name: `Select ${device.name}`, exact: true }).click()
+      const row = page.locator('.known-device').filter({ has: page.getByRole('button', { name: `Select ${device.name}`, exact: true }) })
+      await expect(row.locator('.active-device-label')).toHaveText('Active')
+      await expect(page.locator('.active-device-label')).toHaveCount(1)
+      const active = await page.evaluate(() => window.backendTest.snapshot.connection.activeDeviceId)
+      expect(active).toBe(device.id)
+      await connectionEvent(page, { devices: [...devices].reverse(), activeDeviceId: active, scanning: true })
+      await connectionEvent(page, { scanning: false })
+      await expect(row.locator('.active-device-label')).toHaveText('Active')
+    }
+    await page.getByRole('navigation').getByRole('button', { name: 'Apps', exact: true }).click()
+    const toolbar = page.getByLabel('Workspace toolbar')
+    for (const device of [devices[1], devices[0]]) {
+      await toolbar.getByRole('button', { name: 'Select phone', exact: true }).click()
+      const menu = page.getByRole('dialog', { name: 'Select a phone', exact: true })
+      await expect(menu).toContainText('Connected devices · 2')
+      await expect(menu.getByRole('button', { name: /Redmi/ })).toBeVisible()
+      await expect(menu.getByRole('button', { name: /Pad M1/ })).toBeVisible()
+      for (const connected of devices) await expect(menu.getByRole('button', { name: new RegExp(connected.name) }).locator(`.connection-method-label .lucide-${connected.method === 'USB' ? 'usb' : 'wifi'}`)).toBeVisible()
+      await expect(toolbar.getByLabel('2 connections available')).toBeVisible()
+      if (methods[0] === 'USB' && methods[1] === 'Wi-Fi' && device.id === devices[1].id) await menu.screenshot({ path: 'test-results/device-picker-transport-icons.png' })
+      await menu.getByRole('button', { name: new RegExp(device.name) }).click()
+      await expect(toolbar.getByRole('button', { name: 'Select phone', exact: true })).toContainText(device.name)
+      expect(await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'connection.select').at(-1)))
+        .toEqual({ type: 'connection.select', id: device.id })
+    }
+    const requests = await page.evaluate(() => window.backendTest.requests)
+    expect(requests.some(r => r.type === 'connection.disconnect' || r.type === 'connection.reconnect')).toBe(false)
+  })
+}
 test('all connection methods are visible, with real empty state and no invented devices', async ({ page }) => {
   for (const name of ['USB connection', 'Pair with code', 'Pair with QR', 'Connect manually', 'Known devices']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
   await expect(page.getByText('No USB devices detected.', { exact: false })).toBeVisible()
@@ -25,13 +68,15 @@ test('all connection methods are visible, with real empty state and no invented 
 
 test('polling updates device state without a Scan button or idle status text', async ({ page }) => {
   await connectionEvent(page, { scanning: true, devices: [phone], activeDeviceId: phone.id })
+  await page.mouse.move(0, 0)
+  await page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true }).hover()
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true })).toHaveAccessibleDescription(/Connected · USB.*Device: Test phone/s)
   await expect(page.getByRole('button', { name: 'Scan', exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Workspace operations')).toBeEmpty()
   await expect(page.getByRole('button', { name: 'Find devices', exact: true })).toBeVisible()
   await connectionEvent(page, { scanning: false, devices: [{ ...phone, status: 'offline' }], activeDeviceId: null })
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true })).toHaveAccessibleDescription(/Offline · USB.*Device: Test phone/s)
-  await expect(page.getByLabel('Workspace operations')).toBeEmpty()
+  await expect(page.getByLabel('Workspace operations').getByRole('alert')).toContainText('Test phone: connection lost.')
 })
 
 test('pairing and manual connection send their exact, separate ports', async ({ page }) => {
@@ -55,6 +100,8 @@ test('USB authorization, unsupported detach, selection, and live disconnect are 
   await expect(page.locator('.usb-live-device .status-badge')).toHaveText('Unauthorized')
   await expect(page.getByText('Unlock the phone and accept the USB debugging authorization dialog.')).toBeVisible()
   await connectionEvent(page, { devices: [phone], activeDeviceId: phone.id })
+  await page.mouse.move(0, 0)
+  await page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true }).hover()
   await expect(page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true })).toHaveAccessibleDescription(/Connected · USB.*Device: Test phone/s)
   await expect(page.getByRole('button', { name: 'Unplug cable' })).toBeDisabled()
   await expect(page.locator('.known-device .connection-transport-hint')).toContainText('Unplug the cable')
@@ -76,7 +123,8 @@ test('wireless and supported USB transports allow targeted disconnect', async ({
 })
 test('connection fits compact windows and shows backend failures', async ({ page }) => {
   await connectionEvent(page, { devices: [phone], activeDeviceId: phone.id, error: 'ADB connection refused: check the current port.' })
-  await expect(page.getByRole('alert')).toContainText('connection refused')
+  await expect(page.getByLabel('Workspace operations').getByRole('alert')).toContainText('connection refused')
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0)
   await page.setViewportSize({ width: 1000, height: 800 })
   expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await page.screenshot({ path: 'test-results/real-connection-compact.png' })

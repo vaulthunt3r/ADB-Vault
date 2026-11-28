@@ -1,6 +1,6 @@
 {
   "name": "adb-vault",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "ADB Vault — Android device manager for Windows",
   "author": "ADB Vault",

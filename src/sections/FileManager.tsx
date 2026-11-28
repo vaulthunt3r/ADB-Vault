@@ -1,3 +1,4 @@
+import { appsCollecting } from '../../electron/apps-protocol'
 import { useHistoryStore } from '../store/useHistoryStore'
 import { useFileCategorySettings } from '../store/useFileCategorySettings'
 import { FileViewer, type ViewerSelection } from '../components/FileViewer'
@@ -29,7 +30,7 @@ import { fileAccessHint, permissionSummary } from '../lib/filePermissions'
 export function FileManager() {
   const state = useFilesStore(), connection = useConnectionStore()
   const apps = useAppsStore(), restoring = useRestoreBusy(), backupBusy = useBackupStore(s => s.state?.status === 'running'), actionBusy = useAppActionsStore(s => s.action?.status === 'running')
-  const installBlocked = !window.desktop ? "Installation requires the desktop application." : !connection.devices.some(d => d.id === connection.activeDeviceId && d.status === 'connected') ? "Connect and select the destination device in Connection." : restoring || backupBusy || actionBusy || connection.busy || apps.status === 'loading' || apps.backgroundUserId !== null || apps.badgeRead?.status === 'running' || state.tasks.tasks.some(t => fileTaskActive(t) && (t.source.kind === 'device' || t.destination?.kind === 'device')) ? "Wait for the current device operation to finish." : ''
+  const installBlocked = !window.desktop ? "Installation requires the desktop application." : !connection.devices.some(d => d.id === connection.activeDeviceId && d.status === 'connected') ? "Connect and select the destination device in Connection." : restoring || backupBusy || actionBusy || connection.busy || appsCollecting(apps) || apps.badgeRead?.status === 'running' || state.tasks.tasks.some(t => fileTaskActive(t) && (t.source.kind === 'device' || t.destination?.kind === 'device')) ? "Wait for the current device operation to finish." : ''
   const [viewer, setViewer] = useState<(ViewerSelection & { sessionKey: string }) | null>(null)
   const viewFile = (selection: ViewerSelection) => setViewer({ ...selection, sessionKey: crypto.randomUUID() })
   const [prompt, setPrompt] = useState<FilePrompt | null>(null), [properties, setProperties] = useState<FileLocation | null>(null)

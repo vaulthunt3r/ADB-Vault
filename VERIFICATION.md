@@ -1,6 +1,6 @@
 # Verification scope
 
-ADB Vault 0.1.0 is the first public preview for Windows x64. Passing automated
+ADB Vault is a public preview for Windows x64. Passing automated
 checks does not establish compatibility with every phone, Android version,
 driver, network or security product.
 
@@ -33,6 +33,14 @@ third-party notices and final source/binary hashes. Screenshots are rendered fro
 synthetic fixtures, not a personal phone/profile. The local preparation report
 records the exact checks completed for the candidate.
 
+## Version 0.1.5 checks — 2026-11-28
+
+- Production build, helper/tool integrity and all 603 backend tests passed.
+- 31 release UI scenarios passed for confirmations, language, the optional tour and screen controls. The 54 Apps/device/operations-row scenarios checked immediately before the version update were retained as evidence; application code did not change during packaging.
+- The packaged application reported version 0.1.5 and saved the device-preload setting through the real desktop bridge. Both initial Portable launch and launch after moving the extracted folder passed with the setting retained and no renderer errors.
+- Installer payload and Portable ZIP integrity passed. Source and packaged payload checks found no personal profiles, local identity matches or known device identifiers. The bundled application files matched the current build.
+- The native installer wizard and all-users elevation were not repeated for this version. These checks do not replace hardware coverage across Android devices.
+
 ## Remaining coverage
 
 - The final visible installer flow and all-users elevation under a separate Windows account have not received a full interactive retest after the destination fix.
@@ -42,4 +50,4 @@ records the exact checks completed for the candidate.
 - No external security audit or network penetration test has been performed.
 
 See [development instructions](docs/DEVELOPMENT.md) for repeatable commands and
-[release notes](docs/releases/v0.1.0.md) for the user-facing limitations.
+[release notes](docs/releases/v0.1.5.md) for the user-facing limitations.

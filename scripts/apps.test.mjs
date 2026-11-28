@@ -378,11 +378,11 @@ test('Loading preference survives Storage reload and invalid saved values use on
 test('Collection options persist and unknown values revert to safe defaults', async () => {
   const folder = await mkdtemp(path.resolve('desktop-test-results/apps-options-'))
   const store = new Storage(folder); await store.load()
-  store.data.appsOptions = { icons: false, early: true, storage: true, root: true }; await store.save()
+  store.data.appsOptions = { icons: false, early: true, storage: true, root: true, preloadDevices: true }; await store.save()
   const restored = new Storage(folder); await restored.load()
   assert.deepEqual(restored.data.appsOptions, store.data.appsOptions)
-  await writeFile(path.join(folder, 'backend.json'), JSON.stringify({ appsOptions: { icons: 'false', early: 1, storage: null, root: 'true' } }))
-  await restored.load(); assert.deepEqual(restored.data.appsOptions, { icons: true, early: false, storage: false, root: false })
+  await writeFile(path.join(folder, 'backend.json'), JSON.stringify({ appsOptions: { icons: 'false', early: 1, storage: null, root: 'true', preloadDevices: 'true' } }))
+  await restored.load(); assert.deepEqual(restored.data.appsOptions, { icons: true, early: false, storage: false, root: false, preloadDevices: false })
 })
 
 test('Early loading waits for a stable active connection, runs once and retries only after reconnect', async () => {

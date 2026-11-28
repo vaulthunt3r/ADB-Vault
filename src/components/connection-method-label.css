@@ -1,0 +1,4 @@
+.connection-method-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: -2px; }
+.connection-method-label svg,
+.toolbar-menu-action .connection-method-label svg,
+.unified-toolbar .toolbar-card .connection-method-label svg { width: 12px; height: 12px; flex-shrink: 0; }

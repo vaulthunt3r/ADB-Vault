@@ -1,3 +1,4 @@
+import { appsCollecting } from '../../electron/apps-protocol'
 import { ActionIndicator } from './ui'
 import { HintButton } from './Tooltip'
 import { useAdbConsoleStore } from '../store/useAdbConsoleStore'
@@ -16,13 +17,13 @@ import { useAppStore } from '../store/useAppStore'
 import { useFastbootStore } from '../store/useFastbootStore'
 import { requestBackend } from '../lib/backend'
 
-export function usePowerBlocked(requiresAdb = true) {
+export function usePowerBlocked(requiresAdb = true, { ignoreAppCollection = false } = {}) {
   const phoneTools = usePhoneToolsStore(s => s.pending || s.job?.status === 'running' && s.job.action !== 'export')
   const consoleBusy = useAdbConsoleStore(s => s.pending || s.run?.status === 'running' || s.run?.status === 'stopping')
   const diagnostic = useAndroidDiagnosticsStore(s => s.pending || s.job?.status === 'running')
   const fastboot = useFastbootStore(s => s.busy)
   const connection = useConnectionStore(s => s.busy || requiresAdb && !s.adbAvailable)
-  const apps = useAppsStore(s => s.status === 'loading' || s.backgroundUserId !== null || s.details?.status === 'loading' || s.badgeRead?.status === 'running')
+  const apps = useAppsStore(s => !ignoreAppCollection && appsCollecting(s) || s.details?.status === 'loading' || s.badgeRead?.status === 'running')
   const action = useAppActionsStore(s => s.action?.status === 'running')
   const backup = useBackupStore(s => s.state?.status === 'running')
   const restore = useRestoreBusy()

@@ -12,8 +12,8 @@ export interface AndroidApp {
   apkSizeBytes?: number | null; splitCount?: number | null; sizeError?: string
   iconSkipped?: boolean; dataBytes?: number | null; cacheBytes?: number | null; storageError?: string; storageRequested?: boolean
 }
-export interface AppsOptions { icons: boolean; early: boolean; storage: boolean; root?: boolean }
-export const defaultAppsOptions = (): AppsOptions => ({ icons: true, early: false, storage: false, root: false })
+export interface AppsOptions { icons: boolean; early: boolean; storage: boolean; root?: boolean; preloadDevices?: boolean }
+export const defaultAppsOptions = (): AppsOptions => ({ icons: true, early: false, storage: false, root: false, preloadDevices: false })
 export type AppsLoadingMode = 'selected' | 'preload'
 export interface AppsSnapshot {
   removedApps?: AndroidApp[]
@@ -23,12 +23,14 @@ export interface AppsSnapshot {
   details?: import('./app-details-protocol.js').AppDetailsState | null
   options: AppsOptions
   loadingMode: AppsLoadingMode; backgroundUserId: number | null; cachedUserIds: number[]; preloadErrors: Record<number, string>
+  backgroundDeviceId?: string | null
   profiles: import('./app-profiles.js').AndroidProfile[]; currentUserId: number | null; profilesError: string | null
   deviceId: string | null; userId: number | null; status: 'idle' | 'loading' | 'ready' | 'error'
   apps: AndroidApp[]; error: string | null; message: string; collectedAt: string | null
   elapsedMs: number | null; warnings: number; locale: string | null
 }
-export const emptyApps = (): AppsSnapshot => ({ progress: null, options: defaultAppsOptions(), loadingMode: 'selected', backgroundUserId: null, cachedUserIds: [], preloadErrors: {}, profiles: [], currentUserId: null, profilesError: null, deviceId: null, userId: null, status: 'idle', apps: [], removedApps: [], error: null, message: '', collectedAt: null, elapsedMs: null, warnings: 0, locale: null })
+export const emptyApps = (): AppsSnapshot => ({ progress: null, options: defaultAppsOptions(), loadingMode: 'selected', backgroundUserId: null, backgroundDeviceId: null, cachedUserIds: [], preloadErrors: {}, profiles: [], currentUserId: null, profilesError: null, deviceId: null, userId: null, status: 'idle', apps: [], removedApps: [], error: null, message: '', collectedAt: null, elapsedMs: null, warnings: 0, locale: null })
+export const appsCollecting = (state: AppsSnapshot) => state.status === 'loading' || state.backgroundDeviceId != null || state.backgroundUserId != null
 export function parseAppsOutput(output: string, expectedUser: number, helperVersion: string) {
   const lines = output.trim().split(/\r?\n/)
   if (lines.length > 10002) throw new Error('Incomplete or oversized Apps response.')

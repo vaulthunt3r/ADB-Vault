@@ -19,7 +19,6 @@ export function FastbootDevices() {
         useAppStore.getState().showInspector('details')
         if (!device.inspectedAt) void requestBackend({ type: 'connection.fastboot.inspect', serial: device.serial, token: device.token })
       }}><Usb size={20} /><span><strong>{device.fields.product || device.serial}</strong><span>{device.serial}</span></span></button><span className="status-badge info">{device.fields['is-userspace'] === 'yes' ? "Fastbootd" : device.fields['is-userspace'] === 'no' ? "Bootloader" : "Fastboot"}</span></div>)}
-      {state.error ? <p className="field-error" role="alert">{state.error}</p> : state.message && <p className="connection-field-hint" role="status">{state.message}</p>}
       {state.checkedAt && <p className="connection-field-hint">{"Last search: "}{new Date(state.checkedAt).toLocaleTimeString('en-US')}{" · Refresh with Find Fastboot devices"}</p>}
     </div>
   </article>

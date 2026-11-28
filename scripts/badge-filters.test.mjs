@@ -22,8 +22,13 @@ function fixture(hook) {
     if (hook) await hook(name, controls)
     return ok(JSON.stringify(details(name)))
   }, () => undefined)
+  service.connectionChanged(connection)
+  // Seed a completed per-device inventory; these tests exercise badge reads.
   service.state = { ...emptyApps(), status: 'ready', deviceId: 'phone', userId: 10, profiles: [{ id: 10, name: 'Work' }, { id: 0, name: 'Owner' }], apps: names.map(packageName => ({ packageName, userId: 10 })) }
+  service.devices.get('phone').info.profiles = service.state.profiles
+  service.devices.get('phone').selectedUserId = 10
   service.cache.set(10, service.state)
+  events.length = 0
   return { service, calls, events, connection }
 }
 test('badge reading collects sequential profile evidence without replacing list or selected Details', async () => {

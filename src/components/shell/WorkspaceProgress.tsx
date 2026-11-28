@@ -17,9 +17,12 @@ import { operationSummary } from '../../lib/activityOperation'
 import { isFailedResult } from '../../lib/operationResults'
 import { useBackupStore } from '../../store/useBackupStore'
 import { useAppsStore } from '../../store/useAppsStore'
+import { appsCollecting } from '../../../electron/apps-protocol'
 import { useAppStore } from '../../store/useAppStore'
 import { useAppActionsStore } from '../../store/useAppActionsStore'
 import { useConnectionStore } from '../../store/useConnectionStore'
+import { useWorkspaceNoticeStore } from '../../store/useWorkspaceNoticeStore'
+import { useFastbootStore } from '../../store/useFastbootStore'
 import { BadgeDialog } from '../BadgeDialog'
 import { OperationChip } from '../operation-chip/OperationChip'
 
@@ -54,6 +57,8 @@ export function WorkspaceProgress() {
   const filePreparing = useRestoreStore(s => s.filePreparing)
   const backup = useBackupStore(s => s.state), apps = useAppsStore(), app = useAppStore()
   const action = useAppActionsStore(s => s.action), connection = useConnectionStore()
+  const workspaceNotice = useWorkspaceNoticeStore(s => s.notice)
+  const fastboot = useFastbootStore()
   const [showAll, setShowAll] = useState(false)
   const [cancellingApps, setCancellingApps] = useState(false)
   const cancelApps = async () => { if (cancellingApps) return; setCancellingApps(true); try { await useAppsStore.getState().cancel() } finally { setCancellingApps(false) } }
@@ -72,12 +77,24 @@ export function WorkspaceProgress() {
   if (filePreparing) operations.push({ id: 'file-install', label: "Preparing installation files", message: apps.status === 'loading' ? "Reading the destination profile…" : restore?.status === 'opening' ? restore.message : "Checking selected APK/APKS files…", open: () => useRestoreStore.getState().open('install') })
   if (restoring && restore && !filePreparing) operations.push({ id: 'restore', label: restore.sourceKind === 'install' ? restore.status === 'opening' ? "Checking installation files" : restore.status === 'confirming' ? "Awaiting installation confirmation" : "Installing applications" : restore.status === 'batch' ? "Restoring applications" : restore.status === 'restoring' ? "Restoring application files" : restore.status === 'installing' ? "Installing application" : restore.status === 'confirming' ? "Awaiting confirmation" : restore.status === 'opening' ? "Opening backup" : "Verifying backup", message: restore.message, completed: restore.batch?.finished, total: restore.batch?.items.length, open: () => useRestoreStore.getState().open(restore.sourceKind === 'install' ? 'install' : 'restore') })
   if (backup?.status === 'running') operations.push({ id: 'backup', label: backup.operation === 'preset' ? "Saving preset" : "Backup in progress", message: backup.items.find(item => item.status === 'running')?.label || backup.message, completed: backup.phase ? undefined : backup.completed, total: backup.phase ? undefined : backup.total, open: () => useBackupStore.getState().open({ purpose: backup.operation, id: backup.id, userId: backup.userId, name: backup.name, packages: backup.items.map(item => item.packageName), hidden: 0 }) })
-  if (apps.status === 'loading' || apps.backgroundUserId !== null) operations.push({ id: 'apps', label: "Reading applications", message: apps.status === 'loading' ? apps.message.replace(/^Reading applications(?: and icons)?(?: and storage sizes)? for /, "Profile: ") : `Loading profile ${apps.backgroundUserId}`, ...(apps.status === 'loading' ? apps.progress : {}), open: () => app.setSection('apps') })
+  if (appsCollecting(apps)) {
+    const backgroundDevice = connection.devices.find(d => d.id === apps.backgroundDeviceId)
+    const backgroundLabel = backgroundDevice?.name || (apps.backgroundDeviceId && apps.backgroundDeviceId !== apps.deviceId ? apps.backgroundDeviceId : '')
+    operations.push({ id: 'apps', label: apps.status === 'loading' ? "Reading applications" : "Preloading applications",
+      message: apps.status === 'loading' ? apps.message.replace(/^Reading applications(?: and icons)?(?: and storage sizes)? for /, "Profile: ") : `${backgroundLabel}${backgroundLabel && apps.backgroundUserId !== null ? ' · ' : ''}${apps.backgroundUserId !== null ? `Profile ${apps.backgroundUserId}` : 'Reading profiles…'}`,
+      ...(apps.status === 'loading' ? apps.progress : {}), open: () => app.setSection('apps') })
+  }
   if (apps.badgeRead?.status === 'running') operations.push({ id: 'badges', label: "Reading badges", message: "Collecting application information", completed: apps.badgeRead.completed, total: apps.badgeRead.total, open: () => app.setSection('apps') })
   const actionEntry = app.activity.find(i => i.operation?.key === action?.operationId)
   if (action?.status === 'running') operations.push({ id: 'action', label: actionEntry?.operation?.title || "Application action", message: action.message, completed: action.completed, total: action.total, open: () => app.openActivity(actionEntry?.id) })
   for (const component of app.components.filter(c => ['Checking', "Downloading", "Installing"].includes(c.status))) operations.push({ id: component.id, label: `${component.status} ${component.name}`, message: component.message || component.status, ...(component.status === 'Downloading' && component.progress > 0 ? { completed: component.progress, total: 100 } : {}), open: () => { app.setSection('components'); app.selectComponent(component.id, true) } })
   if (connection.manualScanning || connection.busy) operations.push({ id: 'connection', label: connection.manualScanning ? "Scanning devices" : "Connecting device", message: connection.message || "Please wait", open: () => app.setSection('connection') })
+  if (connection.qrCreating && !connection.busy) operations.push({ id: 'connection-qr', label: 'Creating QR code', message: 'Preparing wireless pairing', open: () => app.setSection('connection') })
+  if (fastboot.busy) operations.push({ id: 'fastboot', label: 'Fastboot operation', message: fastboot.message || 'Working with Fastboot devices', open: () => app.setSection('connection') })
+  for (const device of connection.devices) {
+    if (device.root?.status === 'checking') operations.push({ id: `root-${device.id}`, label: 'Checking root access', message: device.name, open: () => { app.setSection('connection'); useConnectionStore.setState({ selectedDeviceId: device.id }); app.showInspector('details') } })
+    if (device.info?.status === 'loading') operations.push({ id: `device-info-${device.id}`, label: 'Reading device information', message: device.name, open: () => { app.setSection('connection'); useConnectionStore.setState({ selectedDeviceId: device.id }); app.showInspector('details') } })
+  }
   const priority = { conflict: 0, running: 1, paused: 2, queued: 3 }
   for (const task of files.filter(fileTaskActive).sort((a, b) => (priority[a.status as keyof typeof priority] ?? 4) - (priority[b.status as keyof typeof priority] ?? 4))) {
     const status = fileTaskStatus(task), transferring = ['copy', 'move'].includes(task.action)
@@ -103,11 +120,19 @@ export function WorkspaceProgress() {
     setObservedStarts(previous => Object.fromEntries(runKeys ? runKeys.split('\0').map(key => [key, previous[key] ?? now]) : []))
   }, [runKeys])
   const primary = operations[0]
+  const connectionError = connection.errorNotice
+  const notice = connectionError ? { scope: 'connection' as const, title: 'Connection error', message: connectionError.text, status: 'error' as const } : workspaceNotice
+  const showingNotice = !!notice && (notice.status !== 'success' || !primary)
+  useEffect(() => {
+    if (!showingNotice || connectionError || !workspaceNotice) return
+    const timer = window.setTimeout(() => useWorkspaceNoticeStore.getState().dismiss(workspaceNotice.id), 8000)
+    return () => window.clearTimeout(timer)
+  }, [showingNotice, connectionError, workspaceNotice])
   const cancelButton = (operation: Operation) => operation.id === 'phone-tool' ? <button type="button" aria-label="Cancel phone operation" title="Cancel phone operation" onClick={() => void usePhoneToolsStore.getState().cancel()}><X size={14} /></button> : operation.id === 'adb-console' ? <button type="button" aria-label="Stop console command" title="Stop console command" disabled={consoleRun?.status === 'stopping'} onClick={() => void useAdbConsoleStore.getState().stop()}><X size={14} /></button> : operation.id === 'apps' ? <button type="button" aria-label="Cancel collection" title="Cancel application collection" disabled={cancellingApps} onClick={() => void cancelApps()}><X size={14} /></button> : null
   const last = app.activity.find(i => i.id === app.lastOperationId)
   const lastId = last?.id, lastStatus = last?.operation?.status
   // Start the display interval only when no active operation covers the result.
-  const showingResult = !primary && lastId !== undefined && lastStatus !== undefined
+  const showingResult = !primary && !showingNotice && lastId !== undefined && lastStatus !== undefined
   useEffect(() => {
     if (!showingResult || lastId === undefined || !lastStatus) return
     const timer = window.setTimeout(() => {
@@ -116,7 +141,11 @@ export function WorkspaceProgress() {
     return () => window.clearTimeout(timer)
   }, [showingResult, lastId, lastStatus])
   return <div className="workspace-progress" aria-label="Workspace operations">
-    {primary ? <>
+    {showingNotice && notice ? <div className="workspace-notice" role={notice.status !== 'success' ? 'alert' : 'status'}>
+      <OperationChip layout="toolbar" label={notice.title} message={notice.message} status={notice.status} statusText={notice.status !== 'success' ? 'Needs attention' : 'Complete'}
+        accessibleLabel={`${notice.title} — open Activity`} onOpen={() => app.openActivity()}
+        trailing={<>{operations.length > 0 && <button type="button" aria-label={`More (${operations.length})`} title="Show all current operations" onClick={() => setShowAll(true)}>+{operations.length}</button>}<button type="button" aria-label={connectionError ? 'Dismiss connection error' : 'Dismiss workspace message'} title="Dismiss message" onClick={() => { if (connectionError) connection.dismissError(); else if (workspaceNotice) useWorkspaceNoticeStore.getState().dismiss(workspaceNotice.id) }}><X size={14} /></button></>} />
+    </div> : primary ? <>
       <ActiveOperation toolbar key={primary.runId || primary.id} operation={primary} observedAt={observedStarts[primary.runId || primary.id]} trailing={<>{operations.length > 1 && <button type="button" aria-label={`More (${operations.length - 1})`} title="Show all current operations" onClick={() => setShowAll(true)}>+{operations.length - 1}</button>}{cancelButton(primary)}</>} />
     </> : last?.operation ? <OperationChip layout="toolbar" label={operationSummary(last.operation)} status={last.operation.status} statusText={last.operation.status} accessibleLabel="Last operation — open Activity" onOpen={() => app.openActivity(last.id)} trailing={<button type="button" aria-label="Dismiss last operation" title="Dismiss last operation" onClick={() => useAppStore.setState({ lastOperationId: null })}><X size={14} /></button>} /> : null}
     {showAll && <BadgeDialog title="Current operations" close={() => setShowAll(false)}>{operations.length ? operations.map(operation => <div className="workspace-operation" key={operation.runId || operation.id}><ActiveOperation operation={operation} observedAt={observedStarts[operation.runId || operation.id]} trailing={cancelButton(operation)} onOpen={() => { setShowAll(false); operation.open() }} /></div>) : <p>No operations running.</p>}</BadgeDialog>}

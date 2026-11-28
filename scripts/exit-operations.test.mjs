@@ -16,6 +16,13 @@ test('idle connection polling, connected devices and completed work do not need 
   assert.deepEqual(collectExitOperations(s), [])
 })
 
+test('preloading another device counts as collection before its Android profile is known', () => {
+  const s = idle()
+  s.apps.backgroundDeviceId = 'another-phone'
+  s.apps.backgroundUserId = null
+  assert.deepEqual(collectExitOperations(s), [labels.collection])
+})
+
 test('queued, running, paused and conflict tasks all need confirmation', () => {
   for (const status of ['queued', 'running', 'paused', 'conflict']) {
     const s = idle(); s.files.tasks = [{ status }]

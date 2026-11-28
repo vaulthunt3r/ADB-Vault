@@ -284,6 +284,36 @@ test('screen defaults persist and quick Mirror uses them without starting record
   expect(request).toMatchObject({ id: phone.id, serial: phone.serial, transportId: '7', action: 'open', options: { audio: 'duplicate', maxSize: 1920, gamepad: true, mode: 'display', record: false } })
 })
 
+test('a second USB phone can start screen recording while the first phone is mirrored', async ({ page }) => {
+  const redmi = { ...phone, id: 'REDMI_USB', serial: 'REDMI_USB', transportId: '11', name: 'Redmi', method: 'USB' as const }
+  const tablet = { ...phone, id: 'PAD_USB', serial: 'PAD_USB', transportId: '12', name: 'Pad M1', method: 'USB' as const }
+  await connectionEvent(page, { devices: [redmi, tablet], activeDeviceId: redmi.id })
+  await page.getByRole('navigation').getByRole('button', { name: 'Connection', exact: true }).click()
+  await page.getByRole('tab', { name: 'Actions', exact: true }).click()
+  await page.getByRole('tabpanel').getByRole('button', { name: 'Mirror screen', exact: true }).click()
+  expect(await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'connection.screen').at(-1)))
+    .toMatchObject({ id: redmi.id, serial: redmi.serial, transportId: redmi.transportId, options: { mode: 'display', record: false } })
+  await page.evaluate(redmi => {
+    const sessions = [{ id: 'redmi-screen', deviceId: redmi.id, deviceSerial: redmi.serial, deviceName: redmi.name, mode: 'display' as const, startedAt: new Date().toISOString() }]
+    window.backendTest.snapshot.screenSessions = sessions
+    window.backendTest.emit({ type: 'screenSessions', sessions })
+  }, redmi)
+  await page.getByRole('button', { name: 'Select Pad M1', exact: true }).click()
+  const dialog = await openDialog(page)
+  await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
+  await expect(dialog).not.toContainText('Phone screen is already open')
+  await dialog.getByRole('checkbox', { name: /^Record this session/ }).check()
+  await dialog.getByRole('button', { name: 'Start recording…', exact: true }).click()
+  await expect(dialog).not.toBeVisible()
+  expect(await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'connection.screen').at(-1)))
+    .toMatchObject({ id: tablet.id, serial: tablet.serial, transportId: tablet.transportId, options: { mode: 'display', record: true } })
+  expect(await page.evaluate(() => window.backendTest.requests.some(r => r.type === 'connection.screenStop'))).toBe(false)
+  await page.getByRole('button', { name: 'Select Redmi', exact: true }).click()
+  await page.getByRole('button', { name: 'Screen & recording', exact: true }).click()
+  await expect(dialog).toContainText('Phone screen is already open')
+  await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeDisabled()
+})
+
 test('mode selection, recording and responsive themed dialog dispatch exact settings', async ({ page }) => {
   await enableCameraControls(page)
   const dialog = await openDialog(page)

@@ -216,6 +216,80 @@ test('Settings independently saves icons, early loading and storage options', as
   await page.screenshot({ path: 'test-results/apps-options.png' })
 })
 
+test('Settings independently enables device preload without opening Apps or changing profile mode', async ({ page }) => {
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('group', { name: 'Settings categories' }).getByRole('button', { name: 'Apps', exact: true }).click()
+  const preload = page.getByRole('checkbox', { name: /Preload other connected devices/ })
+  await expect(preload).not.toBeChecked()
+  await preload.check()
+  expect(await page.evaluate(() => window.backendTest.requests.at(-1))).toEqual({ type: 'apps.options', options: { icons: true, early: false, storage: false, preloadDevices: true } })
+  await expect(page.getByRole('radio', { name: /Selected profile only/ })).toBeChecked()
+  expect(await page.evaluate(() => window.backendTest.requests.some(r => r.type === 'apps.refresh' || r.type === 'connection.select'))).toBe(false)
+  await page.getByRole('group', { name: 'Settings categories' }).getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('group', { name: 'Settings categories' }).getByRole('button', { name: 'Apps', exact: true }).click()
+  await expect(preload).toBeChecked()
+  await expect(page.getByText(/Switching devices reuses those lists/)).toBeVisible()
+  await page.setViewportSize({ width: 1000, height: 680 })
+  expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.screenshot({ path: 'test-results/apps-device-preload-settings.png' })
+  await preload.uncheck()
+  expect(await page.evaluate(() => window.backendTest.snapshot.apps.options.preloadDevices)).toBe(false)
+})
+
+test('cached device switching restores its profile without asking for another Apps refresh', async ({ page }) => {
+  await openApps(page)
+  await page.evaluate(() => {
+    const fixture = window.backendTest, snapshot = fixture.snapshot
+    const first = snapshot.connection.devices[0]
+    const second = { ...first, id: 'WIFI2', serial: '192.168.1.2:4000', name: 'Second device', method: 'Wi-Fi' as const }
+    fixture.emit({ type: 'connection', connection: { ...snapshot.connection, devices: [first, second] } })
+    const firstApps = { ...snapshot.apps, backgroundDeviceId: null, backgroundUserId: null, cachedUserIds: [0] }
+    const secondApps = { ...firstApps, deviceId: second.id, userId: 10, currentUserId: 0, cachedUserIds: [10],
+      profiles: [{ id: 0, name: 'Owner', managed: false, running: true }, { id: 10, name: 'Work', managed: true, running: true }],
+      apps: [{ ...firstApps.apps[0], label: 'Second device application', userId: 10, uid: 1010001 }] }
+    const request = window.desktop!.request
+    window.desktop!.request = async value => {
+      const reply = await request(value)
+      if (value.type === 'connection.select') {
+        // The real coordinator publishes the restored Apps snapshot before Connection.
+        fixture.emit({ type: 'apps', apps: value.id === first.id ? firstApps : secondApps })
+      }
+      return reply
+    }
+    fixture.emit({ type: 'apps', apps: { ...firstApps, backgroundDeviceId: second.id, backgroundUserId: 0 } })
+  })
+  await expect(page.getByText('Preloading Second device · profile 0… You can keep using this list.')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Android profile' }).locator('option:checked')).not.toContainText('Loading')
+  await expect(page.getByRole('table', { name: 'Installed applications' })).toContainText('Мои заметки')
+  const before = await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'apps.refresh').length)
+  await page.getByRole('button', { name: 'Select phone', exact: true }).click()
+  const second = page.getByRole('dialog', { name: 'Select a phone', exact: true }).getByRole('button', { name: /Second device/ })
+  await expect(second).toBeEnabled()
+  await second.click()
+  await expect(page.getByRole('table', { name: 'Installed applications' })).toContainText('Second device application')
+  await expect(page.getByRole('combobox', { name: 'Android profile' })).toHaveValue('10')
+  await page.getByRole('button', { name: 'Select phone', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Select a phone', exact: true }).getByRole('button', { name: /Phone.*USB1/ }).click()
+  await expect(page.getByRole('table', { name: 'Installed applications' })).toContainText('Мои заметки')
+  await expect(page.getByRole('combobox', { name: 'Android profile' })).toHaveValue('0')
+  expect(await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'apps.refresh').length)).toBe(before)
+})
+
+test('the toolbar permits device selection during foreground Apps collection', async ({ page }) => {
+  await openApps(page)
+  await page.evaluate(() => {
+    const fixture = window.backendTest, snapshot = fixture.snapshot
+    const second = { ...snapshot.connection.devices[0], id: 'USB2', serial: 'USB2', name: 'Second device' }
+    fixture.emit({ type: 'connection', connection: { ...snapshot.connection, devices: [...snapshot.connection.devices, second] } })
+    fixture.emit({ type: 'apps', apps: { ...snapshot.apps, status: 'loading', apps: [], message: 'Reading applications…' } })
+  })
+  await page.getByRole('button', { name: 'Select phone', exact: true }).click()
+  const second = page.getByRole('dialog', { name: 'Select a phone', exact: true }).getByRole('button', { name: /Second device/ })
+  await expect(second).toBeEnabled()
+  await second.click()
+  expect(await page.evaluate(() => window.backendTest.requests.filter(r => r.type === 'connection.select').at(-1))).toEqual({ type: 'connection.select', id: 'USB2' })
+})
+
 test('Opening an early loaded inventory does not reread it; no icons and zero cache render honestly', async ({ page }) => {
   await connectionEvent(page, { devices: [{ id: 'USB1', serial: 'USB1', name: 'Phone', status: 'connected', android: '16', method: 'USB', endpoint: 'USB1', lastSeen: '', known: true, canDetach: false }], activeDeviceId: 'USB1' })
   await page.evaluate(sample => window.backendTest.emit({ type: 'apps', apps: { ...window.backendTest.snapshot.apps, deviceId: 'USB1', userId: 0, status: 'ready', options: { icons: false, early: true, storage: true }, apps: [{ ...sample, iconSkipped: true, storageRequested: true, dataBytes: 1048576, cacheBytes: 0 }] } }), sample)

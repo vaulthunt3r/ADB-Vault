@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Activity, AppWindow, Cable, Camera, ChevronDown, ClipboardList, FileDown, FileSearch, ListChecks, ListTodo, MonitorSmartphone, Moon, MoreVertical, RefreshCw, ScanLine, Settings2, SlidersHorizontal, Smartphone, Sun } from 'lucide-react'
+import { Activity, AppWindow, Cable, Camera, Check, ChevronDown, ClipboardList, FileDown, FileSearch, ListChecks, ListTodo, MonitorSmartphone, Moon, MoreVertical, RefreshCw, ScanLine, Settings2, SlidersHorizontal, Smartphone, Sun } from 'lucide-react'
 import { isBusy, isReady, settledStatus } from '../../lib/components'
 import { fittingToolbarActions, toolbarActions, toolbarConfig, type ToolbarActionId } from '../../lib/toolbar'
 import { requestBackend } from '../../lib/backend'
@@ -27,6 +27,7 @@ import { WorkspaceProgress } from './WorkspaceProgress'
 import './toolbar.css'
 import { Tooltip } from '../Tooltip'
 import { ScreenSessionsDialog } from '../ScreenControls'
+import { ConnectionMethodLabel } from '../ConnectionMethodLabel'
 
 interface ToolbarAction { id: ToolbarActionId; label: string; hint: string; icon: ReactNode; disabled?: boolean; run: () => void }
 function ToolbarButton({ action, labels }: { action: ToolbarAction; labels: boolean }) {
@@ -53,6 +54,7 @@ export function TopBar() {
   const screenSessions = useScreenStore(s => s.sessions)
   const labels = useAppearanceStore(s => s.toolbarLabels)
   const blockedWithoutAdb = usePowerBlocked(false), blocked = blockedWithoutAdb || !connection.adbAvailable
+  const deviceSwitchBlocked = usePowerBlocked(true, { ignoreAppCollection: true })
   const appOperations = useAppsOperations()
   const [powerDialog, setPowerDialog] = useState<{ device: DeviceRecord; shutdown: boolean } | null>(null)
   const [windowsOpen, setWindowsOpen] = useState(false)
@@ -60,6 +62,7 @@ export function TopBar() {
   const device = connection.devices.find(item => item.id === connection.activeDeviceId) ?? connection.devices.find(item => item.id === connection.selectedDeviceId)
   const connected = device?.status === 'connected'
   const available = connection.devices.filter(item => item.status === 'connected')
+  const connectionCount = available.length > 1 ? <span className="toolbar-device-count" aria-label={`${available.length} connections available`} title={`${available.length} connections available`}>{available.length}</span> : null
   const menu = useRef<HTMLDivElement>(null), deviceMenu = useRef<HTMLDivElement>(null)
   const menuId = useId(), deviceMenuId = useId()
   const [menuOpen, setMenuOpen] = useState(false), [deviceMenuOpen, setDeviceMenuOpen] = useState(false)
@@ -147,7 +150,7 @@ export function TopBar() {
   }
   return <><div className="topbar unified-toolbar" data-operation-position={operationPosition} aria-label="Workspace toolbar">
     {showDevice && <button type="button" className="toolbar-card toolbar-device" aria-label="Select phone" aria-haspopup="dialog" aria-controls={deviceMenuId} aria-expanded={deviceMenuOpen} popoverTarget={deviceMenuId} title={device ? `${device.name}\n${device.status} · ${device.method}\n${device.serial}` : "Connect or select a phone"} onClick={event => positionPopover(deviceMenu.current, event.currentTarget)}>
-      <Smartphone /><span className="toolbar-device-copy"><strong>{device?.name || "No phone selected"}</strong><small><i className={connected ? 'connected' : ''} />{device ? `${connected ? "Connected" : device.status} · ${device.method}` : "Open Connection"}</small></span><ChevronDown />
+      <Smartphone /><span className="toolbar-device-copy"><strong>{device?.name || "No phone selected"}</strong><small><i className={connected ? 'connected' : ''} />{device ? <>{connected ? "Connected" : device.status} · <ConnectionMethodLabel method={device.method} /></> : "Open Connection"}</small></span>{connectionCount}<ChevronDown />
     </button>}
     {hasProfile && <div className="toolbar-profile-slot">{profile}</div>}
     <div className="toolbar-action-lane" ref={row} aria-label="Quick actions">
@@ -156,13 +159,13 @@ export function TopBar() {
     <WorkspaceProgress />
     <button type="button" className="toolbar-card toolbar-more" aria-label="More toolbar actions" title="More toolbar actions" aria-haspopup="dialog" aria-controls={menuId} aria-expanded={menuOpen} popoverTarget={menuId} onClick={event => positionPopover(menu.current, event.currentTarget)}><MoreVertical /></button>
     <div className="toolbar-measurements" aria-hidden="true" inert ref={measurements}>{chosen.map(action => <span key={action.id} className={`toolbar-card toolbar-action${labels ? " with-label" : ''}`}>{action.icon}{labels && <span>{action.label}</span>}</span>)}</div>
-    <div popover="auto" id={deviceMenuId} ref={deviceMenu} className="toolbar-popover" role="dialog" aria-label="Select a phone" onToggle={event => setDeviceMenuOpen(event.newState === 'open')}><strong>Selected phone</strong>
-      {available.map(item => <button className="toolbar-menu-action" key={item.id} aria-pressed={item.id === connection.activeDeviceId} disabled={blocked || pending} onClick={() => { deviceMenu.current?.hidePopover(); connection.selectDevice(item.id) }}><Smartphone /><span>{item.name}<small>{item.method} · {item.serial}</small></span></button>)}
+    <div popover="auto" id={deviceMenuId} ref={deviceMenu} className="toolbar-popover" role="dialog" aria-label="Select a phone" onToggle={event => setDeviceMenuOpen(event.newState === 'open')}><strong>Connected devices · {available.length}</strong>
+      {available.map(item => <button className="toolbar-menu-action toolbar-device-option" key={item.id} aria-pressed={item.id === connection.activeDeviceId} disabled={deviceSwitchBlocked || pending} onClick={() => { deviceMenu.current?.hidePopover(); connection.selectDevice(item.id) }}><Smartphone /><span>{item.name}<small><ConnectionMethodLabel method={item.method} /> · {item.serial}</small></span>{item.id === connection.activeDeviceId && <Check className="toolbar-device-check" aria-hidden="true" />}</button>)}
       {!available.length && <p>No connected phones.</p>}
       <button className="toolbar-menu-action" onClick={() => { deviceMenu.current?.hidePopover(); useAppStore.getState().setSection('connection') }}><Cable /><span>Open Connection</span></button>
     </div>
     <div popover="auto" id={menuId} ref={menu} className="toolbar-popover" role="dialog" aria-label="Toolbar actions" onToggle={event => setMenuOpen(event.newState === 'open')}>
-      {!showDevice && <button type="button" className="toolbar-menu-action" aria-label="Select phone" aria-haspopup="dialog" aria-controls={deviceMenuId} aria-expanded={deviceMenuOpen} onClick={event => { const trigger = event.currentTarget; positionPopover(deviceMenu.current, trigger); menu.current?.hidePopover(); deviceMenu.current?.showPopover() }}><Smartphone /><span>Select phone<small>{device ? `${device.name} · ${connected ? "Connected" : device.status} · ${device.method}` : "No phone selected"}</small></span><ChevronDown /></button>}
+      {!showDevice && <button type="button" className="toolbar-menu-action" aria-label="Select phone" aria-haspopup="dialog" aria-controls={deviceMenuId} aria-expanded={deviceMenuOpen} onClick={event => { const trigger = event.currentTarget; positionPopover(deviceMenu.current, trigger); menu.current?.hidePopover(); deviceMenu.current?.showPopover() }}><Smartphone /><span>Select phone<small>{device ? <>{device.name} · <ConnectionMethodLabel method={device.method} /></> : "No phone selected"}</small></span>{connectionCount}<ChevronDown /></button>}
       {hasProfile && <div className="toolbar-profile-overflow">{profile}</div>}
       {hidden.length > 0 && <div className="toolbar-menu-group" aria-label="Pinned actions">{hidden.map(menuAction)}</div>}
       {unpinned.length > 0 && <div className="toolbar-menu-group" aria-label="Other actions">{unpinned.map(menuAction)}</div>}
